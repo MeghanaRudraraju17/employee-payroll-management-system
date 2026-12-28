@@ -2,10 +2,9 @@
 from fastapi import FastAPI, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-# Database imports
 from app.database.connection import engine, Base, get_db
 
-# Employee model and schemas
+# Employee imports
 from app.models.employee import Employee
 from app.schemas.employee import (
     EmployeeCreate,
@@ -13,67 +12,70 @@ from app.schemas.employee import (
     EmployeeResponse
 )
 
-
-# Create FastAPI application
-app = FastAPI(
-    title="Employee Payroll Management System",
-    description="Manage employees, attendance, salaries and payroll.",
-    version="1.0.0"
-)
+# Attendance imports
+from app.attendance.models import Attendance
+from app.attendance.routes import router as attendance_router
 
 
 # Create database tables
 Base.metadata.create_all(bind=engine)
 
 
-# Home route
+# Create FastAPI application
+app = FastAPI(
+    title="Employee Payroll Management System",
+    description="Employee and Attendance Management APIs",
+    version="1.0"
+)
+
+
+# Connect attendance routes
+app.include_router(attendance_router)
+
+
+# Home endpoint
 @app.get("/")
 def home():
     return {
-        "message": "Welcome to Employee Payroll Management System",
-        "status": "Application is running successfully"
+        "message": "Employee Payroll Management System is running"
     }
 
 
 # Health check
 @app.get("/health")
 def health_check():
-    return {"status": "healthy"}
+    return {
+        "status": "healthy"
+    }
 
 
-# Add a new employee
+# Get all employees
+@app.get("/employees", response_model=list[EmployeeResponse])
+def get_employees(db: Session = Depends(get_db)):
+
+    return db.query(Employee).all()
+
+
+# Create employee
 @app.post("/employees", response_model=EmployeeResponse)
 def create_employee(
     employee: EmployeeCreate,
     db: Session = Depends(get_db)
 ):
 
-    # Check duplicate employee code
     existing_employee = db.query(Employee).filter(
-        Employee.employee_code == employee.employee_code
+        (Employee.employee_code == employee.employee_code) |
+        (Employee.email == employee.email)
     ).first()
 
     if existing_employee:
         raise HTTPException(
             status_code=400,
-            detail="Employee code already exists"
+            detail="Employee code or email already exists"
         )
 
-    # Check duplicate email
-    existing_email = db.query(Employee).filter(
-        Employee.email == employee.email
-    ).first()
-
-    if existing_email:
-        raise HTTPException(
-            status_code=400,
-            detail="Email already exists"
-        )
-
-    # Create employee object
     new_employee = Employee(**employee.model_dump())
 
-    # Save employee
     db.add(new_employee)
     db.commit()
     db.refresh(new_employee)
@@ -81,70 +83,31 @@ def create_employee(
     return new_employee
 
 
-# Get all employees
-@app.get("/employees", response_model=list[EmployeeResponse])
-def get_all_employees(db: Session = Depends(get_db)):
-
-    employees = db.query(Employee).all()
-
-    return employees
-
-
 # Update employee
 @app.put("/employees/{employee_id}", response_model=EmployeeResponse)
 def update_employee(
     employee_id: int,
-    employee: EmployeeUpdate,
+    employee_data: EmployeeUpdate,
     db: Session = Depends(get_db)
 ):
 
-    # Find employee
-    existing_employee = db.query(Employee).filter(
+    employee = db.query(Employee).filter(
         Employee.id == employee_id
     ).first()
 
-    if not existing_employee:
+    if not employee:
         raise HTTPException(
             status_code=404,
             detail="Employee not found"
         )
 
-    # Check duplicate employee code
-    duplicate_code = db.query(Employee).filter(
-        Employee.employee_code == employee.employee_code,
-        Employee.id != employee_id
-    ).first()
-
-    if duplicate_code:
-        raise HTTPException(
-            status_code=400,
-            detail="Employee code already exists"
-        )
-
-    # Check duplicate email
-    duplicate_email = db.query(Employee).filter(
-        Employee.email == employee.email,
-        Employee.id != employee_id
-    ).first()
-
-    if duplicate_email:
-        raise HTTPException(
-            status_code=400,
-            detail="Email already exists"
-        )
-
-    # Update employee details
-    existing_employee.employee_code = employee.employee_code
-    existing_employee.full_name = employee.full_name
-    existing_employee.email = employee.email
-    existing_employee.department = employee.department
-    existing_employee.job_title = employee.job_title
-    existing_employee.monthly_salary = employee.monthly_salary
+    for field, value in employee_data.model_dump().items():
+        setattr(employee, field, value)
 
     db.commit()
-    db.refresh(existing_employee)
+    db.refresh(employee)
 
-    return existing_employee
+    return employee
 
 
 # Delete employee
@@ -154,24 +117,21 @@ def delete_employee(
     db: Session = Depends(get_db)
 ):
 
-    # Find employee using ID
     employee = db.query(Employee).filter(
         Employee.id == employee_id
     ).first()
 
-    # Check whether employee exists
     if not employee:
         raise HTTPException(
             status_code=404,
             detail="Employee not found"
         )
 
-    # Delete employee from database
     db.delete(employee)
     db.commit()
 
     return {
-        "message": "Employee deleted successfully",
-        "employee_id": employee_id
+        "message": "Employee deleted successfully"
     }
+
 
