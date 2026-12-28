@@ -1,0 +1,15 @@
+
+fastapi
+uvicorn[standard]
+sqlalchemy
+asyncpg
+alembic
+pydantic-settings
+redis
+pandas
+pytest
+pytest-asyncio
+httpx
+PyJWT
+pwdlib[argon2]
+python-multipart
